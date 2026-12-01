@@ -2,7 +2,7 @@
 <html lang="de-CH">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Brunnen-Finder · Tür 16 · 24times26</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -25,21 +25,42 @@
   button { font:inherit; font-weight:700; border:0; border-radius:12px; padding:10px 16px; font-size:15px; background:var(--acc); color:#082f49; cursor:pointer; }
   .hint { padding:0 14px 12px; color:var(--mut); font-size:13px; line-height:1.5; }
 </style>
+<style>
+:root { --bg:#122629; --fg:#eff8f7; --mut:#c3d8d8; --acc:#a9eee0; }
+body { max-width:44rem; margin:auto; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+header { padding:22px 16px 12px; }
+h1 { font-size:clamp(1.45rem,6vw,2.3rem); }
+#status { margin:.7rem 0; }
+#status.err { color:#ffc1b9; }
+.b { background:#203a3d; padding:8px 10px; gap:8px; }
+.b a { display:inline-flex; min-height:44px; align-items:center; }
+:is(button,.b a):active { transform:scale(.97); }
+#mapDetails { margin-top:10px; }
+summary { min-height:44px; padding:12px 16px; cursor:pointer; }
+.leaflet-touch .leaflet-bar a { min-width:44px; min-height:44px; line-height:44px; }
+</style>
+<style>
+:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+button:where(:not([disabled])) { min-height: 44px; min-width: 44px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
+</style>
 </head>
 <body>
 <header>
   <h1>⛲ Brunnen-Finder</h1>
-  <div id="status">Standort wird ermittelt …</div>
+  <p id="status" role="status">Suche die nächsten Trinkbrunnen im Umkreis von 1 km.</p>
+  <button id="retry">Standort verwenden</button>
 </header>
 <div id="list"></div>
-<div id="map"></div>
-<p class="hint">Die 5 nächsten Trinkbrunnen (OpenStreetMap via Overpass) im Umkreis 1 km. Daten verlassen das Gerät nur an die Overpass-API. <button id="retry" style="display:none;">Erneut versuchen</button></p>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<details id="mapDetails" hidden><summary>Karte anzeigen</summary><div id="map"></div><p id="mapError" class="hint" role="status"></p></details>
+<p class="hint">Dein Standort wird für die Suche an Overpass gesendet. Beim Öffnen der Karte werden Kartenkacheln von OpenStreetMap geladen. Die angezeigte Entfernung ist Luftlinie.</p>
+<script id="leafletScript" async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 (() => {
   const $ = s => document.querySelector(s);
   const status = $('#status'), list = $('#list');
-  let map = null, me = null;
+  let map = null, me = null, results = [], lookup = null;
+  const action = $("#retry"), details = $("#mapDetails");
 
   function setStatus(t, isErr) { status.textContent = t; status.className = isErr ? 'err' : ''; }
 
@@ -57,40 +78,53 @@
     return (Math.atan2(y, x) / rad + 360) % 360;
   }
   const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
-  function arrowFor(b) { return ARROWS[Math.round(b / 45) % 8]; }
+  function directionFor(b) { return Math.round(b / 45) % 8; }
 
   async function load() {
+    if (lookup) return;
+    if (!navigator.geolocation) {
+      setStatus('Standort ist hier nicht verfügbar. Öffne die App über HTTPS in einem Browser mit Standortzugriff.', true);
+      return;
+    }
+    const controller = new AbortController();
+    lookup = controller;
+    action.disabled = true;
+    details.hidden = true;
+    list.replaceChildren();
     setStatus('Standort wird ermittelt …');
-    $('#retry').style.display = 'none';
-    let pos;
+    let timeout, searching = false;
     try {
-      pos = await new Promise((res, rej) =>
-        navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 15000, maximumAge: 300000 }));
-    } catch (e) {
-      setStatus('Standort nicht verfügbar: ' + (e && e.code === 1 ? 'Bitte die Standort-Freigabe erlauben und erneut versuchen.' : 'Fehler beim Ermitteln des Standorts.'), true);
-      $('#retry').style.display = 'inline-block';
-      return;
+      const { coords } = await new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, {
+        enableHighAccuracy:false, timeout:8000, maximumAge:60000
+      }));
+      if (controller.signal.aborted) return;
+      me = { lat:coords.latitude, lon:coords.longitude };
+      searching = true;
+      setStatus('Trinkbrunnen werden gesucht …');
+      timeout = setTimeout(() => controller.abort(), 6500);
+      const query = '[out:json][timeout:5];node["amenity"="drinking_water"](around:1000,' + me.lat + ',' + me.lon + ');out;';
+      const response = await fetch('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(query), { signal:controller.signal });
+      if (!response.ok) throw new Error('Overpass ' + response.status);
+      const data = await response.json();
+      if (!Array.isArray(data.elements) || data.remark) throw new Error('Incomplete response');
+      const nodes = data.elements.filter(n => Number.isFinite(n?.lat) && Number.isFinite(n?.lon)).map(n => ({
+        ...n, d:dist(me.lat,me.lon,n.lat,n.lon), b:bearing(me.lat,me.lon,n.lat,n.lon)
+      })).sort((a,b) => a.d - b.d);
+      results = nodes.slice(0,5);
+      setStatus(results.length ? results.length + ' nächste Trinkbrunnen' : 'Keine Trinkbrunnen im Umkreis von 1 km in OpenStreetMap gefunden.');
+      render(results);
+      details.hidden = !results.length;
+      if (!details.hidden && details.open) showMap();
+    } catch (error) {
+      setStatus(searching ? 'Brunnensuche gerade nicht verfügbar. Prüfe deine Verbindung und versuche es später erneut.'
+        : error.code === 1 ? 'Erlaube den Standort in den Website-Einstellungen und versuche es erneut.'
+        : 'Standort konnte nicht ermittelt werden. Prüfe die Ortungsdienste am Gerät.', true);
+    } finally {
+      clearTimeout(timeout);
+      lookup = null;
+      action.disabled = false;
+      action.textContent = 'Erneut suchen';
     }
-    me = { lat: pos.coords.latitude, lon: pos.coords.longitude };
-    setStatus('Suche Trinkbrunnen im Umkreis 1 km …');
-    const q = '[out:json][timeout:25];node["amenity"="drinking_water"](around:1000,' + me.lat + ',' + me.lon + ');out;';
-    let data;
-    try {
-      const r = await fetch('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(q));
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      data = await r.json();
-    } catch (e) {
-      setStatus('Overpass-Abfrage fehlgeschlagen (' + (e && e.message || e) + '). Bitte später erneut versuchen.', true);
-      $('#retry').style.display = 'inline-block';
-      return;
-    }
-    const nodes = (data.elements || []).filter(el => el.lat && el.lon);
-    nodes.forEach(n => { n.d = dist(me.lat, me.lon, n.lat, n.lon); n.b = bearing(me.lat, me.lon, n.lat, n.lon); });
-    nodes.sort((a, b) => a.d - b.d);
-    const top = nodes.slice(0, 5);
-    setStatus(nodes.length ? 'Gefunden: ' + nodes.length + ' Brunnen – die 5 nächsten:' : 'Keine Trinkbrunnen im Umkreis 1 km gefunden.');
-    render(top);
-    renderMap(top);
   }
 
   function render(top) {
@@ -100,7 +134,9 @@
       const d = document.createElement('div');
       d.className = 'b';
       const m = n.d < 1000 ? Math.round(n.d) + ' m' : (n.d / 1000).toFixed(2) + ' km';
-      d.innerHTML = '<div class="arrow">' + arrowFor(n.b) + '</div>' +
+      const dir = directionFor(n.b);
+      const names = ['Nord','Nordost','Ost','Südost','Süd','Südwest','West','Nordwest'];
+      d.innerHTML = '<div class="arrow" aria-label="' + names[dir] + '">' + ARROWS[dir] + '</div>' +
         '<div class="info"><div class="d">' + (i + 1) + '. ' + m + '</div><div class="n">' + esc(name) + '</div></div>' +
         '<a href="https://www.google.com/maps/dir/?api=1&destination=' + n.lat + ',' + n.lon + '" target="_blank" rel="noopener">Navigieren</a>';
       list.appendChild(d);
@@ -111,7 +147,9 @@
   function renderMap(top) {
     if (!map) {
       map = L.map('map', { zoomControl: true }).setView([me.lat, me.lon], 15);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+      const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+      tiles.on('tileerror', () => { $('#mapError').textContent = 'Kartenkacheln sind gerade nicht verfügbar. Die Navigation ist über die Liste möglich.'; });
+      tiles.on('loading', () => { $('#mapError').textContent = ''; });
     } else map.setView([me.lat, me.lon], 15);
     map.eachLayer(l => { if (l instanceof L.Marker) map.removeLayer(l); });
     L.marker([me.lat, me.lon]).addTo(map).bindPopup('Du bist hier 📍');
@@ -120,8 +158,15 @@
     });
   }
 
-  $('#retry').addEventListener('click', load);
-  load();
+  function showMap() {
+    if (!window.L) { $('#mapError').textContent = 'Karte konnte nicht geladen werden. Nutze die Navigation in der Liste.'; return; }
+    $('#mapError').textContent = '';
+    renderMap(results);
+    requestAnimationFrame(() => map.invalidateSize());
+  }
+  $('#leafletScript').addEventListener('load', () => { if (details.open && !details.hidden && results.length) showMap(); });
+  details.addEventListener('toggle', () => { if (details.open && results.length) showMap(); });
+  action.addEventListener('click', load);
 })();
 </script>
 </body>
