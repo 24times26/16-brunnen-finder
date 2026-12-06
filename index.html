@@ -3,170 +3,373 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#102623">
 <title>Brunnen-Finder · Tür 16 · 24times26</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-  :root { --bg:#0f172a; --fg:#e2e8f0; --mut:#94a3b8; --acc:#38bdf8; }
-  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html,body { margin:0; min-height:100%; background:var(--bg); color:var(--fg);
-    font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
-  header { padding:12px 14px 8px; }
-  h1 { font-size:20px; margin:0 0 4px; }
-  #status { font-size:14px; color:var(--mut); }
-  #status.err { color:#f87171; font-weight:600; }
-  #list { padding:4px 14px; display:flex; flex-direction:column; gap:8px; }
-  .b { display:flex; align-items:center; gap:12px; background:#1e293b; border:1px solid rgba(148,163,184,.25); border-radius:14px; padding:12px 14px; }
-  .b .arrow { font-size:26px; flex:none; width:34px; text-align:center; }
-  .b .info { flex:1; min-width:0; }
-  .b .d { font-weight:800; font-size:17px; }
-  .b .n { color:var(--mut); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .b a { font:inherit; font-size:13px; font-weight:700; color:#082f49; background:var(--acc); border-radius:10px; padding:9px 12px; text-decoration:none; white-space:nowrap; }
-  #map { height:46vh; min-height:260px; border-radius:16px; margin:10px 14px 24px; z-index:0; }
-  button { font:inherit; font-weight:700; border:0; border-radius:12px; padding:10px 16px; font-size:15px; background:var(--acc); color:#082f49; cursor:pointer; }
-  .hint { padding:0 14px 12px; color:var(--mut); font-size:13px; line-height:1.5; }
-</style>
-<style>
-:root { --bg:#122629; --fg:#eff8f7; --mut:#c3d8d8; --acc:#a9eee0; }
-body { max-width:44rem; margin:auto; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-header { padding:22px 16px 12px; }
-h1 { font-size:clamp(1.45rem,6vw,2.3rem); }
-#status { margin:.7rem 0; }
-#status.err { color:#ffc1b9; }
-.b { background:#203a3d; padding:8px 10px; gap:8px; }
-.b a { display:inline-flex; min-height:44px; align-items:center; }
-:is(button,.b a):active { transform:scale(.97); }
-#mapDetails { margin-top:10px; }
-summary { min-height:44px; padding:12px 16px; cursor:pointer; }
-.leaflet-touch .leaflet-bar a { min-width:44px; min-height:44px; line-height:44px; }
-</style>
-<style>
-:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
-button:where(:not([disabled])) { min-height: 44px; min-width: 44px; }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
+  :root { color-scheme:dark; --bg:#102623; --surface:#18332e; --border:#42645c; --fg:#f0f9f4; --muted:#b9d3c9; --accent:#a6efce; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0 auto; max-width:38rem; min-height:100dvh; background:var(--bg); color:var(--fg); font:1rem/1.45 system-ui,sans-serif;
+    padding:max(1.25rem,env(safe-area-inset-top)) max(1rem,env(safe-area-inset-right)) max(1.5rem,env(safe-area-inset-bottom)) max(1rem,env(safe-area-inset-left)); }
+  h1,h2,p { margin:0; }
+  h1 { font-size:clamp(1.65rem,6vw,2.3rem); letter-spacing:-.035em; }
+  h2 { font-size:1rem; }
+  header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.65rem; }
+  #status { margin:.5rem 0 .9rem; color:var(--muted); }
+  #status.error { color:#ffc2b7; }
+  button,a.action,summary { min-height:44px; }
+  button,a.action { display:inline-flex; align-items:center; justify-content:center; gap:.4rem; padding:.55rem .85rem;
+    border:1px solid transparent; border-radius:12px; font:inherit; font-weight:700; text-decoration:none; background:var(--accent); color:#113129; cursor:pointer; }
+  button:disabled { opacity:.62; cursor:wait; }
+  button:active:not(:disabled),a.action:active { transform:scale(.97); }
+  :focus-visible { outline:3px solid var(--fg); outline-offset:3px; }
+  .secondary { color:var(--fg); background:var(--surface); border-color:var(--border); }
+  #compass { background:var(--surface); border:1px solid var(--border); border-radius:24px; padding:1rem; text-align:center; }
+  #targetName { overflow-wrap:anywhere; font-size:clamp(1rem,4.6vw,1.35rem); }
+  #distance { display:block; color:var(--accent); font-size:clamp(2.4rem,12vw,4.1rem); line-height:1.13; letter-spacing:-.045em; font-weight:800; font-variant-numeric:tabular-nums; }
+  .dial { position:relative; width:clamp(9rem,56vw,13rem); aspect-ratio:1; margin:.75rem auto;
+    border:1px solid var(--border); border-radius:50%; background:#102623; }
+  .ring,.needle { position:absolute; inset:0; border-radius:50%; }
+  .ticks { position:absolute; inset:8%; border-radius:50%; opacity:.7;
+    background:repeating-conic-gradient(from -1deg,#8bb7a7 0deg 2deg,transparent 2deg 15deg);
+    mask:radial-gradient(farthest-side,transparent calc(100% - 6px),#000 calc(100% - 5px)); }
+  #north { position:absolute; top:14%; left:50%; translate:-50% 0; font-size:.78rem; font-weight:800; }
+  .needle::before { content:""; position:absolute; top:24%; left:50%; width:28%; height:49%; translate:-50% 0;
+    background:var(--accent); clip-path:polygon(50% 0,100% 77%,61% 63%,61% 100%,39% 100%,39% 63%,0 77%); }
+  .needle { transition:transform .16s linear; }
+  #direction { font-weight:750; }
+  .sub { font-size:.87rem; color:var(--muted); }
+  .actions { display:flex; flex-wrap:wrap; justify-content:center; gap:.5rem; margin-top:.75rem; }
+  #nearby { margin-top:1.1rem; }
+  #list { display:grid; gap:.4rem; list-style:none; padding:0; margin:.5rem 0 0; }
+  .spot { width:100%; justify-content:space-between; text-align:left; gap:.65rem; }
+  .spot[aria-pressed=true] { border-color:var(--accent); background:#235046; }
+  .spot .name { overflow-wrap:anywhere; }
+  .spot .meta { flex:none; color:var(--accent); font-variant-numeric:tabular-nums; }
+  details { margin-top:.75rem; }
+  summary { padding:.7rem .25rem; cursor:pointer; }
+  #map { height:18rem; height:min(46dvh,22rem); min-height:14rem; border-radius:15px; z-index:0; background:#ccc; color:#165246; }
+  .leaflet-touch .leaflet-bar a { min-width:44px; min-height:44px; line-height:44px; }
+  #privacy { margin-top:1rem; }
+  @media (prefers-reduced-motion:reduce) { .needle { transition:none; } button:active,a.action:active { transform:none; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>⛲ Brunnen-Finder</h1>
-  <p id="status" role="status">Suche die nächsten Trinkbrunnen im Umkreis von 1 km.</p>
-  <button id="retry">Standort verwenden</button>
+  <h1>Brunnen-Finder</h1>
+  <button id="locate">Standort verwenden</button>
 </header>
-<div id="list"></div>
-<details id="mapDetails" hidden><summary>Karte anzeigen</summary><div id="map"></div><p id="mapError" class="hint" role="status"></p></details>
-<p class="hint">Dein Standort wird für die Suche an Overpass gesendet. Beim Öffnen der Karte werden Kartenkacheln von OpenStreetMap geladen. Die angezeigte Entfernung ist Luftlinie.</p>
+<p id="status" role="status">Finde Trinkwasserstellen im Umkreis von 1 km.</p>
+
+<main id="results" hidden>
+  <section id="compass" aria-labelledby="targetName">
+    <h2 id="targetName"></h2>
+    <strong id="distance"></strong>
+    <div class="dial" aria-hidden="true">
+      <div class="ring" id="ring"><div class="ticks"></div><span id="north">N</span></div>
+      <div class="needle" id="needle"></div>
+    </div>
+    <p id="direction"></p>
+    <p class="sub" id="compassStatus" role="status">Nordansicht · Luftlinie</p>
+    <div class="actions">
+      <button id="enableCompass" class="secondary">Kompass aktivieren</button>
+      <a id="navigate" class="action" target="_blank" rel="noopener">Route öffnen ↗</a>
+    </div>
+  </section>
+  <section id="nearby" aria-labelledby="nearbyTitle">
+    <h2 id="nearbyTitle">Nächste Trinkwasserstellen</h2>
+    <ol id="list"></ol>
+  </section>
+  <details id="mapDetails">
+    <summary>Karte anzeigen</summary>
+    <div id="map"></div>
+    <p id="mapError" class="sub" role="status"></p>
+  </details>
+</main>
+<p class="sub" id="privacy">Für die Suche wird dein Standort an Overpass gesendet. Die Karte lädt Kacheln von OpenStreetMap.</p>
+
 <script id="leafletScript" async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 (() => {
-  const $ = s => document.querySelector(s);
-  const status = $('#status'), list = $('#list');
-  let map = null, me = null, results = [], lookup = null;
-  const action = $("#retry"), details = $("#mapDetails");
+  const $ = id => document.getElementById(id);
+  const action = $('locate'), status = $('status'), list = $('list'), panel = $('results');
+  const details = $('mapDetails'), enableCompass = $('enableCompass'), compassStatus = $('compassStatus');
+  const needle = $('needle'), ring = $('ring');
+  const swiss = 'https://overpass.osm.ch/api/interpreter';
+  const globalOverpass = 'https://overpass-api.de/api/interpreter';
+  const directions = ['Nord','Nordost','Ost','Südost','Süd','Südwest','West','Nordwest'];
+  const abbreviations = ['N','NO','O','SO','S','SW','W','NW'];
+  const rad = Math.PI / 180;
+  let me, spots = [], nearest = [], selectedId = null, target = null;
+  let watchId = null, busy = false, geoFrame = 0, resultStatus = '';
+  let heading = null, compassOn = false, permissionPending = false, sensorTimer, compassFrame = 0;
+  let dialAngle = 0, northAngle = 0, map, markers, meMarker, markedId;
+  const rows = new Map();
 
-  function setStatus(t, isErr) { status.textContent = t; status.className = isErr ? 'err' : ''; }
-
-  function dist(lat1, lon1, lat2, lon2) {
-    const R = 6371000, rad = Math.PI / 180;
-    const dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad;
-    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
-    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  function statusText(text, error = false) {
+    status.textContent = text;
+    status.classList.toggle('error',error);
   }
-  function bearing(lat1, lon1, lat2, lon2) {
-    const rad = Math.PI / 180;
-    const dLon = (lon2 - lon1) * rad;
-    const y = Math.sin(dLon) * Math.cos(lat2 * rad);
-    const x = Math.cos(lat1 * rad) * Math.sin(lat2 * rad) - Math.sin(lat1 * rad) * Math.cos(lat2 * rad) * Math.cos(dLon);
-    return (Math.atan2(y, x) / rad + 360) % 360;
+  function distanceTo(spot) {
+    const dLat = (spot.lat - me.lat) * rad, dLon = (spot.lon - me.lon) * rad;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(me.lat * rad) * Math.cos(spot.lat * rad) * Math.sin(dLon / 2) ** 2;
+    return 12742000 * Math.asin(Math.min(1,Math.sqrt(a)));
   }
-  const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
-  function directionFor(b) { return Math.round(b / 45) % 8; }
-
-  async function load() {
-    if (lookup) return;
-    if (!navigator.geolocation) {
-      setStatus('Standort ist hier nicht verfügbar. Öffne die App über HTTPS in einem Browser mit Standortzugriff.', true);
+  function bearingTo(spot) {
+    const dLon = (spot.lon - me.lon) * rad;
+    const y = Math.sin(dLon) * Math.cos(spot.lat * rad);
+    const x = Math.cos(me.lat * rad) * Math.sin(spot.lat * rad) - Math.sin(me.lat * rad) * Math.cos(spot.lat * rad) * Math.cos(dLon);
+    return (Math.atan2(y,x) / rad + 360) % 360;
+  }
+  function rotateTo(previous, next) {
+    return previous + ((next - previous) % 360 + 540) % 360 - 180;
+  }
+  function drawCompass() {
+    if (!target) return;
+    const direction = target.bearing;
+    const screenAngle = screen.orientation?.angle ?? (Number(window.orientation) || 0);
+    const effectiveHeading = heading === null ? 0 : heading + screenAngle;
+    dialAngle = rotateTo(dialAngle,direction - effectiveHeading);
+    northAngle = rotateTo(northAngle,-effectiveHeading);
+    needle.style.transform = 'rotate(' + dialAngle + 'deg)';
+    ring.style.transform = 'rotate(' + northAngle + 'deg)';
+  }
+  function scheduleCompass() {
+    if (!compassFrame) compassFrame = requestAnimationFrame(() => { compassFrame = 0; drawCompass(); });
+  }
+  function readHeading(event) {
+    if (!compassOn) return;
+    let value;
+    if (Number.isFinite(event.webkitCompassHeading) && event.webkitCompassHeading >= 0
+      && (!Number.isFinite(event.webkitCompassAccuracy) || event.webkitCompassAccuracy >= 0)) {
+      value = event.webkitCompassHeading;
+    } else if ((event.absolute || event.type === 'deviceorientationabsolute') && Number.isFinite(event.alpha)) {
+      value = (360 - event.alpha) % 360;
+    } else return;
+    if (heading === null) {
+      compassStatus.textContent = 'Live-Kompass · Handy flach halten · Luftlinie';
+      enableCompass.textContent = 'Kompass ausschalten';
+    }
+    heading = value;
+    clearTimeout(sensorTimer);
+    sensorTimer = setTimeout(() => stopCompass('Kein Kompasssignal · Nordansicht'), 3500);
+    scheduleCompass();
+  }
+  function stopCompass(message = 'Nordansicht · Luftlinie') {
+    compassOn = false;
+    heading = null;
+    clearTimeout(sensorTimer);
+    window.removeEventListener('deviceorientation', readHeading);
+    window.removeEventListener('deviceorientationabsolute', readHeading);
+    enableCompass.textContent = 'Kompass aktivieren';
+    compassStatus.textContent = message;
+    drawCompass();
+  }
+  enableCompass.addEventListener('click', async () => {
+    if (compassOn) { stopCompass(); return; }
+    if (permissionPending) return;
+    const orientation = window.DeviceOrientationEvent;
+    if (!orientation && !('ondeviceorientationabsolute' in window)) {
+      stopCompass('Kein Gerätesensor verfügbar · Nordansicht');
       return;
     }
-    const controller = new AbortController();
-    lookup = controller;
-    action.disabled = true;
-    details.hidden = true;
-    list.replaceChildren();
-    setStatus('Standort wird ermittelt …');
-    let timeout, searching = false;
+    permissionPending = true;
+    enableCompass.disabled = true;
     try {
-      const { coords } = await new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, {
-        enableHighAccuracy:false, timeout:8000, maximumAge:60000
+      if (typeof orientation?.requestPermission === 'function' && await orientation.requestPermission(true) !== 'granted') {
+        stopCompass('Kompassfreigabe verweigert · Nordansicht');
+        return;
+      }
+      if (document.hidden || panel.hidden) return;
+      compassOn = true;
+      compassStatus.textContent = 'Kompasssignal wird gesucht …';
+      enableCompass.textContent = 'Kompass ausschalten';
+      window.addEventListener('deviceorientation',readHeading);
+      window.addEventListener('deviceorientationabsolute',readHeading);
+      sensorTimer = setTimeout(() => stopCompass('Kein Kompasssignal · Nordansicht'),3500);
+    } catch {
+      stopCompass('Kein Zugriff auf den Kompass · Nordansicht');
+    } finally {
+      permissionPending = false;
+      enableCompass.disabled = false;
+    }
+  });
+  window.addEventListener('resize',scheduleCompass);
+  screen.orientation?.addEventListener('change',scheduleCompass);
+
+  function makeRow(spot) {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.className = 'spot secondary';
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = spot.name;
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    button.append(name,meta);
+    button.addEventListener('click',() => { selectedId = spot.id; render(); });
+    item.append(button);
+    return { item,button,meta };
+  }
+  function render() {
+    if (!spots.length) return;
+    const ranked = spots.map(spot => ({ ...spot, distance:distanceTo(spot), bearing:bearingTo(spot) }))
+      .sort((a,b) => a.distance - b.distance);
+    nearest = ranked.slice(0,5);
+    target = ranked.find(spot => spot.id === selectedId) || nearest[0];
+    $('targetName').textContent = target.name;
+    $('distance').textContent = Math.round(target.distance) + ' m';
+    $('direction').textContent = directions[Math.round(target.bearing / 45) % 8] + ' · ' + Math.round(target.bearing) % 360 + '°';
+    $('navigate').href = 'https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=' + target.lat + ',' + target.lon;
+    const focused = document.activeElement;
+    [...rows.entries()].forEach(([id,row]) => {
+      if (!nearest.some(spot => spot.id === id)) { row.item.remove(); rows.delete(id); }
+    });
+    nearest.forEach((spot,index) => {
+      if (!rows.has(spot.id)) rows.set(spot.id,makeRow(spot));
+      const row = rows.get(spot.id);
+      row.button.setAttribute('aria-pressed',String(spot.id === target.id));
+      row.meta.textContent = Math.round(spot.distance) + ' m · ' + abbreviations[Math.round(spot.bearing / 45) % 8];
+      if (list.children[index] !== row.item) list.insertBefore(row.item,list.children[index] || null);
+    });
+    if (focused !== document.activeElement && list.contains(focused)) focused.focus({ preventScroll:true });
+    panel.hidden = false;
+    drawCompass();
+    if (details.open && window.L) renderMap();
+  }
+
+  async function overpass(endpoint,query,timeoutMs) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(),timeoutMs);
+    try {
+      const response = await fetch(endpoint + '?data=' + encodeURIComponent(query),{ signal:controller.signal });
+      if (!response.ok) throw new Error('Overpass HTTP ' + response.status);
+      const data = await response.json();
+      if (!Array.isArray(data.elements) || data.remark) throw new Error('Unvollständige Antwort');
+      return data.elements;
+    } finally { clearTimeout(timeout); }
+  }
+  async function findSpots() {
+    const { lat,lon } = me;
+    const query = '[out:json][timeout:5];node["amenity"="drinking_water"](around:1000,' + lat + ',' + lon + ');out;';
+    // The Swiss dataset is regional. Use the global endpoint outside its region.
+    const swissRegion = lat >= 45.8 && lat <= 47.85 && lon >= 5.9 && lon <= 10.53;
+    if (swissRegion) {
+      try {
+        return await overpass(swiss,query,8500);
+      } catch { statusText('Alternativer Kartendienst wird versucht …'); }
+    }
+    return overpass(globalOverpass,query,6500);
+  }
+  function trackLocation() {
+    watchId = navigator.geolocation.watchPosition(({ coords }) => {
+      me = { lat:coords.latitude, lon:coords.longitude };
+      if (status.textContent !== resultStatus) statusText(resultStatus);
+      if (!geoFrame) geoFrame = requestAnimationFrame(() => { geoFrame = 0; render(); });
+    }, error => {
+      if (error.code === 1) stopTracking();
+      statusText('Live-Standort derzeit nicht verfügbar. Die Entfernungen verwenden die letzte Position.');
+    },{ enableHighAccuracy:true, maximumAge:3000, timeout:20000 });
+  }
+  function stopTracking() {
+    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+    cancelAnimationFrame(geoFrame);
+    geoFrame = 0;
+  }
+  async function locate() {
+    if (busy) return;
+    if (!navigator.geolocation) {
+      statusText('Standort ist hier nicht verfügbar. Öffne die App über HTTPS in einem Browser mit Standortzugriff.',true);
+      return;
+    }
+    stopTracking();
+    busy = true;
+    action.disabled = true;
+    action.textContent = 'Suche läuft …';
+    panel.hidden = true;
+    details.open = false;
+    selectedId = null;
+    target = null;
+    rows.clear();
+    list.replaceChildren();
+    spots = [];
+    statusText('Standort wird ermittelt …');
+    let searching = false;
+    try {
+      const { coords } = await new Promise((resolve,reject) => navigator.geolocation.getCurrentPosition(resolve,reject,{
+        enableHighAccuracy:false, maximumAge:30000, timeout:8000
       }));
-      if (controller.signal.aborted) return;
       me = { lat:coords.latitude, lon:coords.longitude };
       searching = true;
-      setStatus('Trinkbrunnen werden gesucht …');
-      timeout = setTimeout(() => controller.abort(), 6500);
-      const query = '[out:json][timeout:5];node["amenity"="drinking_water"](around:1000,' + me.lat + ',' + me.lon + ');out;';
-      const response = await fetch('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(query), { signal:controller.signal });
-      if (!response.ok) throw new Error('Overpass ' + response.status);
-      const data = await response.json();
-      if (!Array.isArray(data.elements) || data.remark) throw new Error('Incomplete response');
-      const nodes = data.elements.filter(n => Number.isFinite(n?.lat) && Number.isFinite(n?.lon)).map(n => ({
-        ...n, d:dist(me.lat,me.lon,n.lat,n.lon), b:bearing(me.lat,me.lon,n.lat,n.lon)
-      })).sort((a,b) => a.d - b.d);
-      results = nodes.slice(0,5);
-      setStatus(results.length ? results.length + ' nächste Trinkbrunnen' : 'Keine Trinkbrunnen im Umkreis von 1 km in OpenStreetMap gefunden.');
-      render(results);
-      details.hidden = !results.length;
-      if (!details.hidden && details.open) showMap();
+      statusText('Trinkwasserstellen werden gesucht …');
+      const values = await findSpots();
+      spots = values.filter(n => Number.isFinite(n?.lat) && Number.isFinite(n?.lon))
+        .map((n,index) => ({ id:String(n.id ?? 'fallback-' + index), lat:n.lat, lon:n.lon, name:n.tags?.['name:de'] || n.tags?.name || 'Trinkbrunnen' }));
+      if (!spots.length) {
+        statusText('Keine Trinkwasserstellen im Umkreis von 1 km in OpenStreetMap gefunden.');
+        return;
+      }
+      resultStatus = spots.length > 5 ? 'Die 5 nächsten im Umkreis von 1 km' : spots.length + ' Treffer im Umkreis von 1 km';
+      statusText(resultStatus);
+      render();
+      if (!document.hidden) trackLocation();
     } catch (error) {
-      setStatus(searching ? 'Brunnensuche gerade nicht verfügbar. Prüfe deine Verbindung und versuche es später erneut.'
+      statusText(searching ? 'Die Brunnensuche ist gerade nicht verfügbar. Versuche es nochmals.'
         : error.code === 1 ? 'Erlaube den Standort in den Website-Einstellungen und versuche es erneut.'
-        : 'Standort konnte nicht ermittelt werden. Prüfe die Ortungsdienste am Gerät.', true);
+        : 'Standort konnte nicht ermittelt werden. Prüfe die Ortungsdienste am Gerät.',true);
     } finally {
-      clearTimeout(timeout);
-      lookup = null;
+      busy = false;
       action.disabled = false;
       action.textContent = 'Erneut suchen';
     }
   }
+  action.addEventListener('click',locate);
+  document.addEventListener('visibilitychange',() => {
+    if (document.hidden) { stopTracking(); stopCompass(); }
+    else if (!busy && spots.length && watchId === null) trackLocation();
+  });
+  window.addEventListener('pagehide',() => { stopTracking(); stopCompass(); });
+  window.addEventListener('pageshow',event => {
+    if (event.persisted && !busy && spots.length && watchId === null) trackLocation();
+  });
 
-  function render(top) {
-    list.innerHTML = '';
-    top.forEach((n, i) => {
-      const name = (n.tags && (n.tags.name || n.tags['name:de'])) || 'Trinkbrunnen ' + (i + 1);
-      const d = document.createElement('div');
-      d.className = 'b';
-      const m = n.d < 1000 ? Math.round(n.d) + ' m' : (n.d / 1000).toFixed(2) + ' km';
-      const dir = directionFor(n.b);
-      const names = ['Nord','Nordost','Ost','Südost','Süd','Südwest','West','Nordwest'];
-      d.innerHTML = '<div class="arrow" aria-label="' + names[dir] + '">' + ARROWS[dir] + '</div>' +
-        '<div class="info"><div class="d">' + (i + 1) + '. ' + m + '</div><div class="n">' + esc(name) + '</div></div>' +
-        '<a href="https://www.google.com/maps/dir/?api=1&destination=' + n.lat + ',' + n.lon + '" target="_blank" rel="noopener">Navigieren</a>';
-      list.appendChild(d);
-    });
-  }
-  function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-
-  function renderMap(top) {
+  function renderMap() {
+    if (!target) return;
+    if (!window.L) { $('mapError').textContent = 'Karte nicht verfügbar. Die Route lässt sich oben öffnen.'; return; }
     if (!map) {
-      map = L.map('map', { zoomControl: true }).setView([me.lat, me.lon], 15);
-      const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
-      tiles.on('tileerror', () => { $('#mapError').textContent = 'Kartenkacheln sind gerade nicht verfügbar. Die Navigation ist über die Liste möglich.'; });
-      tiles.on('loading', () => { $('#mapError').textContent = ''; });
-    } else map.setView([me.lat, me.lon], 15);
-    map.eachLayer(l => { if (l instanceof L.Marker) map.removeLayer(l); });
-    L.marker([me.lat, me.lon]).addTo(map).bindPopup('Du bist hier 📍');
-    top.forEach((n, i) => {
-      L.marker([n.lat, n.lon]).addTo(map).bindPopup((i + 1) + '. ' + esc((n.tags && n.tags.name) || 'Trinkbrunnen') + ' · ' + Math.round(n.d) + ' m');
-    });
+      $('mapError').textContent = '';
+      map = L.map('map',{ scrollWheelZoom:false });
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+        maxZoom:19, attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+      }).on('tileerror',() => { $('mapError').textContent = 'Kartenkacheln sind gerade nicht verfügbar.'; }).addTo(map);
+      meMarker = L.circleMarker([me.lat,me.lon],{ radius:6,color:'#164e8a',fillOpacity:1 }).addTo(map);
+      markers = L.layerGroup().addTo(map);
+    }
+    meMarker.setLatLng([me.lat,me.lon]);
+    const points = nearest.map(spot => spot.id).join(',') + ':' + target.id;
+    if (markedId !== points) {
+      markedId = points;
+      markers.clearLayers();
+      const visible = nearest.some(spot => spot.id === target.id) ? nearest : [...nearest,target];
+      visible.forEach(spot => {
+        const label = document.createElement('span');
+        label.textContent = spot.name;
+        L.circleMarker([spot.lat,spot.lon],{ radius:spot.id === target.id ? 8 : 5, color:'#225c43',fillOpacity:.9 })
+          .bindTooltip(label).addTo(markers);
+      });
+      map.fitBounds([[me.lat,me.lon],[target.lat,target.lon]],{ padding:[28,28],maxZoom:18 });
+    }
   }
-
-  function showMap() {
-    if (!window.L) { $('#mapError').textContent = 'Karte konnte nicht geladen werden. Nutze die Navigation in der Liste.'; return; }
-    $('#mapError').textContent = '';
-    renderMap(results);
-    requestAnimationFrame(() => map.invalidateSize());
+  function openMap() {
+    if (!details.open || panel.hidden) return;
+    markedId = null;
+    renderMap();
+    if (map) requestAnimationFrame(() => map.invalidateSize());
   }
-  $('#leafletScript').addEventListener('load', () => { if (details.open && !details.hidden && results.length) showMap(); });
-  details.addEventListener('toggle', () => { if (details.open && results.length) showMap(); });
-  action.addEventListener('click', load);
+  details.addEventListener('toggle',openMap);
+  $('leafletScript').addEventListener('load',openMap);
 })();
 </script>
 </body>
