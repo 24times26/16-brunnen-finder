@@ -1,6 +1,6 @@
 # ⛲ Brunnen-Finder
 
-**Tür 16** im App-Adventskalender [24times26](https://github.com/24times26/mng-overview) · Mittwoch, 16. Dezember 2026 · Lifehelp
+**Tür 10** im App-Adventskalender [24times26](https://github.com/24times26/mng-overview) · Donnerstag, 10. Dezember 2026 · Lifehelp
 
 > Der nächste Trinkbrunnen in deiner Nähe.
 
